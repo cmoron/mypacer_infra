@@ -1,6 +1,10 @@
 networks:
   mypacer-net:
     driver: bridge
+  # Réseau dédié au VPN : seuls les clients explicites (scraper) le joignent,
+  # l'API exposée sur Internet n'atteint ni le proxy ni le contrôle gluetun.
+  vpn-net:
+    driver: bridge
 
 services:
   db:
@@ -50,6 +54,7 @@ services:
     restart: unless-stopped
     networks:
       - mypacer-net
+      - vpn-net
 
   api:
     image: ghcr.io/cmoron/mypacer_api:${API_IMAGE_TAG:-latest-prod}
@@ -88,7 +93,7 @@ services:
   # (jobs MyPacer Club). Chaque client choisit son mode via HTTPS_PROXY ;
   # gluetun coupe toute sortie hors tunnel (kill switch).
   vpn:
-    image: qmcgaw/gluetun:v3
+    image: qmcgaw/gluetun:v3.41.3
     container_name: mypacer-vpn
     cap_add:
       - NET_ADMIN
@@ -101,6 +106,8 @@ services:
       VPN_SERVICE_PROVIDER: custom
       VPN_TYPE: wireguard
       HTTPPROXY: "on"
+      # Serveur de contrôle sans auth : local au conteneur uniquement.
+      HTTP_CONTROL_SERVER_ADDRESS: 127.0.0.1:8000
       TZ: Europe/Paris
     volumes:
       # Config WireGuard Proton (clé privée) : hors dépôt, chmod 600.
@@ -109,7 +116,7 @@ services:
       - "127.0.0.1:8888:8888"
     restart: unless-stopped
     networks:
-      - mypacer-net
+      - vpn-net
 
 volumes:
   db_data:

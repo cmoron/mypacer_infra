@@ -202,5 +202,8 @@ docker ps --filter name=mypacer-vpn --format '{{.Status}}'   # healthy attendu
 curl -s -x http://127.0.0.1:8888 https://api.ipify.org          # IP Proton attendue
 ```
 
+Le proxy et le serveur de contrôle gluetun (local au conteneur) ne sont pas
+joignables depuis `mypacer-net` : seul le scraper rejoint le réseau `vpn-net`.
+
 Ne pas réutiliser la même clé WireGuard pour un autre tunnel actif : Proton
 n'accepte qu'un pair par clé et les deux tunnels se coupent mutuellement.
