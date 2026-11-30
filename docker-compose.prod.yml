@@ -12,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - db_data:/var/lib/postgresql/data
-      - ./init-db:/docker-entrypoint-initdb.d:ro  # Init scripts (executed once on empty volume)
+      - ./init-db:/docker-entrypoint-initdb.d:ro # Init scripts (executed once on empty volume)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
@@ -28,6 +28,9 @@ services:
   scraper:
     image: ghcr.io/cmoron/mypacer_scraper:${SCRAPER_IMAGE_TAG:-latest-prod}
     container_name: mypacer-scraper
+    # Désactivé depuis le 2026-11-30 : athle.fr bannit l'IP de prod (403) après le
+    # scraping hebdo. Relancer en mode VPN, voir PRODUCTION.md.
+    profiles: ["scraper"]
     depends_on:
       db:
         condition: service_healthy
@@ -39,6 +42,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       DB_HOST: db
       DB_PORT: 5432
+      # Mode VPN : SCRAPER_HTTPS_PROXY=http://vpn:8888 (et lancer le service vpn).
+      # Vide = mode normal, sortie directe par l'IP du serveur.
+      HTTPS_PROXY: ${SCRAPER_HTTPS_PROXY:-}
     volumes:
       - scraper_logs:/app/logs
     restart: unless-stopped
@@ -73,6 +79,34 @@ services:
     ports:
       # Bound to localhost for the host's reverse proxy
       - "127.0.0.1:${WEB_PORT:-8080}:80"
+    restart: unless-stopped
+    networks:
+      - mypacer-net
+
+  # Sortie ProtonVPN vers athle.fr, qui bannit l'IP du serveur depuis le 2026-11-30.
+  # Proxy HTTP : vpn:8888 depuis les conteneurs, 127.0.0.1:8888 depuis l'hôte
+  # (jobs MyPacer Club). Chaque client choisit son mode via HTTPS_PROXY ;
+  # gluetun coupe toute sortie hors tunnel (kill switch).
+  vpn:
+    image: qmcgaw/gluetun:v3
+    container_name: mypacer-vpn
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      # La config Proton porte une adresse IPv6 ; gluetun la refuse sinon.
+      - net.ipv6.conf.all.disable_ipv6=0
+    environment:
+      VPN_SERVICE_PROVIDER: custom
+      VPN_TYPE: wireguard
+      HTTPPROXY: "on"
+      TZ: Europe/Paris
+    volumes:
+      # Config WireGuard Proton (clé privée) : hors dépôt, chmod 600.
+      - ${PROTON_WG_CONF:-/home/cyril/proton/mypacer_wireguard}:/gluetun/wireguard/wg0.conf:ro
+    ports:
+      - "127.0.0.1:8888:8888"
     restart: unless-stopped
     networks:
       - mypacer-net

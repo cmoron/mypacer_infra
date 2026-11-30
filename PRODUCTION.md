@@ -11,6 +11,7 @@ son propre déploiement systemd dans le dépôt `mypacer-club`.
 | Scraper       | `mypacer-scraper` |                — | volume de logs   |
 | API           | `mypacer-api`     | `127.0.0.1:8000` | PostgreSQL       |
 | Web           | `mypacer-web`     | `127.0.0.1:8080` | stateless        |
+| VPN (gluetun) | `mypacer-vpn`     | `127.0.0.1:8888` | stateless        |
 
 Nginx termine TLS et route `/api/` vers l'API, le reste vers le frontend.
 
@@ -59,7 +60,14 @@ docker-compose -f docker-compose.prod.yml logs --tail=100 api
 ```
 
 La date `last_update` exposée par `/api/database_status` décrit les lignes de la
-base, pas l'exécution du cron. Pour vérifier le scraper, consulter ses logs :
+base, pas l'exécution du cron.
+
+Le scraper est désactivé depuis le 2026-11-30 (profil compose `scraper`) : athle.fr
+bannit l'IP de prod depuis le scraping hebdo, ce qui cassait MyPacer Club. Il ne
+démarre plus avec `docker-compose up -d` ; le relancer explicitement, de
+préférence en mode VPN (voir ci-dessous) :
+`SCRAPER_HTTPS_PROXY=http://vpn:8888 docker-compose -f docker-compose.prod.yml --profile scraper up -d scraper`.
+Pour vérifier le scraper, consulter ses logs :
 
 ```bash
 docker top mypacer-scraper
@@ -174,3 +182,25 @@ docker-compose -f docker-compose.prod.yml exec -T db \
 3. Si une nouvelle image est en cause, pinner le tag précédent.
 4. Préserver les volumes et backups ; aucune commande de nettoyage Docker ne
    fait partie du runbook d'incident.
+
+## Sortie VPN vers athle.fr
+
+`mypacer-vpn` (gluetun) ouvre un tunnel WireGuard ProtonVPN et expose un proxy
+HTTP : `vpn:8888` pour les conteneurs, `127.0.0.1:8888` pour l'hôte. Hors
+tunnel, gluetun bloque toute sortie. La config WireGuard (clé privée) reste hors
+dépôt : `PROTON_WG_CONF`, par défaut `/home/cyril/proton/mypacer_wireguard`.
+
+Chaque client choisit son mode via `HTTPS_PROXY` (vide = sortie directe) :
+
+- scraper : `SCRAPER_HTTPS_PROXY=http://vpn:8888` dans `.env` ;
+- MyPacer Club (systemd hôte) : `HTTPS_PROXY=http://127.0.0.1:8888` dans ses
+  unités, voir le README de `mypacer-club`.
+
+```bash
+docker-compose -f docker-compose.prod.yml up -d vpn
+docker ps --filter name=mypacer-vpn --format '{{.Status}}'   # healthy attendu
+curl -s -x http://127.0.0.1:8888 https://api.ipify.org          # IP Proton attendue
+```
+
+Ne pas réutiliser la même clé WireGuard pour un autre tunnel actif : Proton
+n'accepte qu'un pair par clé et les deux tunnels se coupent mutuellement.
